@@ -3,6 +3,7 @@
 #include "inst.h"
 #include "const.h"
 #include "util.h"
+#include "fpu.h"
 
 
 Inst::Inst(uint32_t raw) : raw(raw), imm(0) {
@@ -345,7 +346,7 @@ bool Inst::exec(Reg &reg, Mem &mem){
                             switch (op_id){
                                 case 0: // ftoi  rd, rs1(f)
                                     /* rd = int(rs1(f)) */ // NOTE: 四捨五入
-                                    reg.write_x(rd, (uint32_t)(int32_t)std::lround(to_float(reg.read_f(rs1))));
+                                    reg.write_x(rd, fpu::ftoi(reg.read_f(rs1)));
                                     break;
                             }
                             break;
@@ -378,7 +379,7 @@ bool Inst::exec(Reg &reg, Mem &mem){
                             switch (op_id){
                                 case 0: // itof rd(f), rs1
                                     /* rd(f) = float(rs1) */
-                                    reg.write_f(rd, to_uint32((float)(int32_t)reg.read_x(rs1)));
+                                    reg.write_f(rd, fpu::itof(reg.read_x(rs1)));
                                     break;
                                 case 1: { // fcsign rd(f), rs1(f), flag (fmv = flag 0)
                                     /* rd(f) = {sign, rs1(f)[30:0]}, sign = (rs1.sign & ~flag[1]) ^ flag[0] */
@@ -389,7 +390,7 @@ bool Inst::exec(Reg &reg, Mem &mem){
                                 }
                                 case 2: // fsqrt rd(f), rs1(f)
                                     /* rd(f) = sqrt(rs1(f)) */
-                                    reg.write_f(rd, to_uint32(std::sqrt(to_float(reg.read_f(rs1)))));
+                                    reg.write_f(rd, fpu::fsqrt(reg.read_f(rs1)));
                                     break;
                             }
                             break;
@@ -397,19 +398,19 @@ bool Inst::exec(Reg &reg, Mem &mem){
                             switch (op_id){
                                 case 0: // fadd rd(f), rs1(f), rs2(f)
                                     /* rd(f) = rs1(f) + rs2(f) */
-                                    reg.write_f(rd, to_uint32(to_float(reg.read_f(rs1)) + to_float(reg.read_f(rs2))));
+                                    reg.write_f(rd, fpu::fadd(reg.read_f(rs1), reg.read_f(rs2)));
                                     break;
                                 case 1: // fsub rd(f), rs1(f), rs2(f)
                                     /* rd(f) = rs1(f) - rs2(f) */
-                                    reg.write_f(rd, to_uint32(to_float(reg.read_f(rs1)) - to_float(reg.read_f(rs2))));
+                                    reg.write_f(rd, fpu::fsub(reg.read_f(rs1), reg.read_f(rs2)));
                                     break;
                                 case 2: // fmul rd(f), rs1(f), rs2(f)
                                     /* rd(f) = rs1(f) * rs2(f) */
-                                    reg.write_f(rd, to_uint32(to_float(reg.read_f(rs1)) * to_float(reg.read_f(rs2))));
+                                    reg.write_f(rd, fpu::fmul(reg.read_f(rs1), reg.read_f(rs2)));
                                     break;
                                 case 3: // fdiv rd(f), rs1(f), rs2(f)
                                     /* rd(f) = rs1(f) / rs2(f) */
-                                    reg.write_f(rd, to_uint32(to_float(reg.read_f(rs1)) / to_float(reg.read_f(rs2))));
+                                    reg.write_f(rd, fpu::fdiv(reg.read_f(rs1), reg.read_f(rs2)));
                                     break;  
                             }
                             break;
