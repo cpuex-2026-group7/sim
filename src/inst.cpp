@@ -446,3 +446,30 @@ bool Inst::exec(Reg &reg, Mem &mem){
     if (!jumped) reg.incr_pc();
     return true;
 }
+
+InstInfo Inst::info(uint32_t pc, Reg &reg) const {
+    InstInfo in;
+    in.pc = pc;
+    in.uop = uop();
+    auto x = [](uint32_t r) { return r ? (int)r : -1; };
+    auto f = [](uint32_t r) { return r ? (int)r + 32 : -1; };
+    switch (in.uop) {
+        case Uop::BEQ: case Uop::BNE: case Uop::BLT: case Uop::BGE: in.rs1 = x(rs1); in.rs2 = x(rs2); break;
+        case Uop::JAL: in.rd = x(rd); break;
+        case Uop::JALR: case Uop::ADDI: case Uop::SRA: in.rd = x(rd); in.rs1 = x(rs1); break;
+        case Uop::ADD: case Uop::SUB: in.rd = x(rd); in.rs1 = x(rs1); in.rs2 = x(rs2); break;
+        case Uop::LOAD: in.rd = eff_type == EFF_WF ? f(rd) : x(rd); in.rs1 = x(rs1); break;
+        case Uop::STORE: in.rs1 = x(rs1); in.rs2 = op_id == 1 ? f(rs2) : x(rs2); break;
+        case Uop::FBEQ: case Uop::FBNE: case Uop::FBLT: case Uop::FBGE: in.rs1 = f(rs1); in.rs2 = f(rs2); break;
+        case Uop::FLI: case Uop::FLHI: in.rd = f(rd); break;
+        case Uop::FTOI: in.rd = x(rd); in.rs1 = f(rs1); break;
+        case Uop::ITOF: in.rd = f(rd); in.rs1 = x(rs1); break;
+        case Uop::FCSIGN: case Uop::FSQRT: in.rd = f(rd); in.rs1 = f(rs1); break;
+        case Uop::FADD: case Uop::FSUB: case Uop::FMUL: case Uop::FDIV: in.rd = f(rd); in.rs1 = f(rs1); in.rs2 = f(rs2); break;
+        default: break;
+    }
+    if (in.uop == Uop::LOAD || in.uop == Uop::STORE) {
+        in.addr = reg.read_x(rs1) + imm;
+    }
+    return in;
+}

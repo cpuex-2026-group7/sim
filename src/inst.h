@@ -11,6 +11,15 @@ enum class Uop : uint8_t {
     COUNT, NONE = COUNT
 };
 
+// executed instruction, for the timing model
+struct InstInfo {
+    uint32_t pc = 0, next_pc = 0;
+    Uop uop = Uop::NONE;
+    bool halt = false;
+    int rd = -1, rs1 = -1, rs2 = -1; // 0-31: x, 32-63: f, -1: none
+    uint32_t addr = 0;
+};
+
 class Inst {
     public:
         // var
@@ -36,6 +45,9 @@ class Inst {
 
         // branch info
         BranchPredictor::Type branch_type() const;
+
+        // timing info
+        InstInfo info(uint32_t pc, Reg &reg) const;
 
         // uop info
         Uop uop() const;

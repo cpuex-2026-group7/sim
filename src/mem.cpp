@@ -2,7 +2,7 @@
 #include <cstdio>
 #include "mem.h"
 
-Mem::Mem(std::string &in_path, std::string &out_path, DCache::Config cc) : imem(imem_size, 0x0), dmem(dmem_size, 0x0), dcache(cc) {
+Mem::Mem(std::string &in_path, std::string &out_path) : imem(imem_size, 0x0), dmem(dmem_size, 0x0) {
     if (!in_path.empty()){
         uart_in = fopen(in_path.c_str(), "rb");
         if (!uart_in){ fprintf(stderr, "Failed to open the input file\n"); exit(1); }
@@ -21,7 +21,6 @@ uint32_t Mem::read_data(uint32_t addr) {
         fprintf(stderr, "Data memory read out of range: %u\n", addr);
         exit(1);
     } 
-    dcache.access(addr, false);
     return dmem[addr];
 }
 
@@ -33,7 +32,6 @@ void Mem::write_data(uint32_t addr, uint32_t value) {
         fprintf(stderr, "Data memory write out of range: %u\n", addr);
         exit(1);
     } 
-    dcache.access(addr, true);
     dmem[addr] = value;
 }
 

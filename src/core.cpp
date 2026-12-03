@@ -10,7 +10,7 @@
 using namespace std;
 
 // init
-Core::Core (std::string &trace_path, std::string &in_path, std::string &out_path, DCache::Config cc): reg(), mem(in_path, out_path, cc) {
+Core::Core (std::string &trace_path, std::string &in_path, std::string &out_path): reg(), mem(in_path, out_path) {
     init_trace(trace_path);
 }
 
@@ -53,8 +53,16 @@ void Core::run(){ // main run loop
         uint32_t raw = mem.read_inst(pc);
         // decode
         Inst inst = Inst(raw);
+        // read operands before they are overwritten
+        InstInfo info;
+        if (timing) info = inst.info(pc, reg);
         // execute
         bool res = inst.exec(reg, mem);
+        if (timing) {
+            info.halt = !res;
+            info.next_pc = res ? reg.read_pc() : pc + 1;
+            timing->step(info);
+        }
         if (inst_stats) ist.step(inst.uop());
         if (res) bp.step(pc, inst.branch_type(), inst.static_target(pc), reg.read_pc());
         // trace
@@ -77,9 +85,10 @@ void Core::run(){ // main run loop
     // dump
     if (trace) fclose(trace);
     reg.dump();
-    if (cache_stats) mem.dcache.print_stats(stderr);
+    if (cache_stats) timing->print_cache_stats(stderr);
     if (branch_stats) bp.print_stats(stderr);
     if (inst_stats) ist.print_stats(stderr);
+    if (timing_stats) timing->print_stats(stderr);
 }
 
 void Core::boot(){

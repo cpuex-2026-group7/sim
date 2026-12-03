@@ -5,6 +5,8 @@
 #include "mem.h"
 #include "branch.h"
 #include "inst_stats.h"
+#include "timing.h"
+#include <memory>
 
 class Core {
     public:
@@ -17,9 +19,11 @@ class Core {
         bool inst_stats = false;
         BranchPredictor bp;
         InstStats ist;
+        std::unique_ptr<Timing> timing;
+        bool timing_stats = false;
 
         // init
-        Core(std::string &trace_path, std::string &in_path, std::string &out_path, DCache::Config cc = {});
+        Core(std::string &trace_path, std::string &in_path, std::string &out_path);
 
         // main
         void init_trace(std::string &trace_path);
