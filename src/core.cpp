@@ -30,14 +30,14 @@ void Core::load_exec(std::string &path) {
     if (!fp){ fprintf(stderr, "Failed to load the binary\n"); exit(1); }
 
     // load it to memory
-    // NOTE: no header, big endian
+    // NOTE: no header, little endian
     auto size = filesystem::file_size(path);
     if (size > Mem::imem_size * 4){ fprintf(stderr, "Binary is too large\n"); exit(1); }
     fread(mem.imem.data(), 1, size, fp);
     fclose(fp);
 
-    // convert to big endian if necessary
-    if constexpr (std::endian::native == std::endian::little){
+    // swap on big endian if necessary
+    if constexpr (std::endian::native == std::endian::big){
         for (size_t i = 0; i < size / 4; i++){
             mem.imem[i] = std::byteswap(mem.imem[i]);
         }
@@ -90,15 +90,9 @@ void Core::boot(){
     uint32_t n = mem.uart_recv_word();
     if (n % 4 != 0){ fprintf(stderr, "Invalid program size: %u\n", n);exit(1);}
     if (n / 4 > Mem::imem_size){ fprintf(stderr, "Received program size is too large: %u\n", n);exit(1);}
-    // recv prog data (raw binary, big endian) <- same as asm
+    // recv prog data (raw binary, little endian) <- same as asm
     for (uint32_t i = 0; i < n / 4; i++){
-        uint32_t word = 0;
-        for (int j = 0; j < 4; j++){
-            int c = fgetc(mem.uart_in);
-            if (c == EOF){ fprintf(stderr, "UART input EOF\n"); exit(1); }
-            word = (word << 8) | (c & 0xff);
-        }
-        mem.imem[i] = word;
+        mem.imem[i] = mem.uart_recv_word();
     }
     // send 0xaa
     mem.uart_send(0xaa);

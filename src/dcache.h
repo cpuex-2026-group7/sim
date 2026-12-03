@@ -4,12 +4,12 @@
 #include <cstdio>
 #include <vector>
 
-// default: 2-way, 256sets, 1line 4word, LRU, write-back, write-allocate
+// default: 2-way, 2048sets, 1line 4word, LRU, write-back, write-allocate
 class DCache {
     public:
         struct Config {
             uint32_t line_words = 4;
-            uint32_t sets = 256;
+            uint32_t sets = 2048;
             uint32_t ways = 2;
         };
 

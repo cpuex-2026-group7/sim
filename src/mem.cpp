@@ -59,7 +59,7 @@ void Mem::uart_send(uint32_t value){
     fflush(uart_out);
 }
 
-// NOTE: little endian (server.py default)
+// NOTE: little endian (hardware loader / server.py)
 uint32_t Mem::uart_recv_word(){
     uint32_t value = 0;
     for (int i = 0; i < 4; i++){
