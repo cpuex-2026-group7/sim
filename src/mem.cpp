@@ -54,7 +54,7 @@ void Mem::write_inst(uint32_t addr, uint32_t value){
 
 void Mem::uart_send(uint32_t value){
     fputc(value & 0xff, uart_out);
-    fflush(uart_out);
+    if (uart_out == stdout) fflush(uart_out);
 }
 
 // NOTE: little endian (hardware loader / server.py)

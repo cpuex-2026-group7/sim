@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cassert>
 
 #include "timing.h"
 #include "mem.h"
@@ -28,23 +29,30 @@ namespace {
     int iq_of(Unit u) { return u == Unit::I ? 0 : u == Unit::MEM ? 1 : 2; }
 
     // first cycle >= d where q holds at most `limit` entries
-    uint64_t wait_occupancy(std::deque<uint64_t> &q, uint64_t d, size_t limit) {
+    uint64_t wait_occupancy(const Ring<uint64_t> &q, uint64_t d, size_t limit) {
         while (true) {
             size_t held = 0;
-            uint64_t next = UINT64_MAX;
-            for (uint64_t t : q) if (t > d) { held++; next = std::min(next, t); }
+            for (size_t i = 0; i < q.size(); i++) held += q[i] > d;
             if (held <= limit) return d;
+            uint64_t next = UINT64_MAX;
+            for (size_t i = 0; i < q.size(); i++) if (q[i] > d) next = std::min(next, q[i]);
             d = next;
         }
     }
     // same for queues released in order (q is ascending)
-    uint64_t wait_in_order(const std::deque<uint64_t> &q, uint64_t d, size_t limit) {
+    uint64_t wait_in_order(const Ring<uint64_t> &q, uint64_t d, size_t limit) {
         return q.size() > limit ? max(d, q[q.size() - limit - 1]) : d;
     }
     void drop_old(std::deque<uint64_t> &q, size_t keep) { while (q.size() > keep) q.pop_front(); }
 } // namespace
 
-Timing::Timing(const TimingConfig &c) : cfg(c), dcache(c.dcache) {}
+Timing::Timing(const TimingConfig &c) : cfg(c), dcache(c.dcache) {
+    auto keep = [](auto &q, int n) { assert(n <= 64); q.keep = n; };
+    keep(rob, cfg.rob_rows); keep(ldq, cfg.ldq); keep(stq, cfg.stq);
+    keep(iq[0], cfg.iq_i); keep(iq[1], cfg.iq_mem); keep(iq[2], cfg.iq_f);
+    keep(preg[0], cfg.pregs); keep(preg[1], cfg.pregs);
+    keep(latch_hist, cfg.fetchq); keep(br_resolve, cfg.max_br); keep(stores, cfg.stq);
+}
 
 bool Timing::predict_redirect(const InstInfo &in) {
     return in.next_pc != in.pc + 1;
@@ -119,26 +127,20 @@ void Timing::dispatch_group(Op *ops, int n, uint64_t latch) {
     d = wait_in_order(rob, d, cfg.rob_rows - 2);
     for (int i = 0; i < n; i++) d = resource_ready(ops[i], d);
     last_d = d;
-    for (int i = 0; i < n; i++) {
-        latch_hist.push_back(latch);
-        drop_old(latch_hist, cfg.fetchq);
-    }
+    for (int i = 0; i < n; i++) latch_hist.push_back(latch);
     row_branch_popped = false;
     for (int i = 0; i < n; i++) execute(ops[i], d, i == 0);
     rob.push_back(last_c + 1);
-    drop_old(rob, cfg.rob_rows);
 }
 
 uint64_t Timing::dc_find(uint64_t from, int len) {
     // D$ handles one request at a time
-    bool moved = true;
-    while (moved) {
-        moved = false;
-        for (const auto &b : dc_busy)
-            if (from <= b.second && from + len >= b.first) { from = b.second + 1; moved = true; }
-    }
-    dc_busy.push_back({from, from + len});
-    if (dc_busy.size() > 32) dc_busy.pop_front();
+    size_t i = 0;
+    while (i < dc_busy.size() && dc_busy[i].second < last_d) i++;
+    dc_busy.erase(dc_busy.begin(), dc_busy.begin() + i);
+    for (i = 0; i < dc_busy.size() && from + len >= dc_busy[i].first; i++)
+        from = max(from, dc_busy[i].second + 1);
+    dc_busy.insert(dc_busy.begin() + i, {from, from + len});
     return from + len;
 }
 
@@ -170,12 +172,11 @@ void Timing::execute(Op &op, uint64_t d, bool first_of_row) {
         issue = max(sta, std_);
         wb = issue + 1;
         stores.push_back({in.addr, std_, UINT64_MAX});
-        if (stores.size() > (size_t)cfg.stq) stores.pop_front();
     } else if (u == Uop::LOAD) {
         issue = port_mem.take_from(max(first, src(in.rs1)));
         const StoreRec *fwd = nullptr;
-        for (auto it = stores.rbegin(); it != stores.rend(); ++it)
-            if (it->addr == in.addr) { if (it->released > issue + 3) fwd = &*it; break; }
+        for (size_t i = stores.size(); i-- > 0;)
+            if (stores[i].addr == in.addr) { if (stores[i].released > issue + 3) fwd = &stores[i]; break; }
         if (fwd) { // forwarding
             n_forward++;
             wb = max(issue, fwd->data_issue) + 2;
@@ -217,9 +218,8 @@ void Timing::execute(Op &op, uint64_t d, bool first_of_row) {
     if (unit != Unit::NONE) {
         const int q = iq_of(unit);
         iq[q].push_back(issue);
-        drop_old(iq[q], q == 0 ? cfg.iq_i : q == 1 ? cfg.iq_mem : cfg.iq_f);
     }
-    if (u == Uop::LOAD) { ldq.push_back(c + 1); drop_old(ldq, cfg.ldq); }
+    if (u == Uop::LOAD) ldq.push_back(c + 1);
     if (u == Uop::STORE) {
         const uint64_t request = c + 2;
         uint64_t resp;
@@ -239,18 +239,13 @@ void Timing::execute(Op &op, uint64_t d, bool first_of_row) {
         last_store_resp = resp;
         stores.back().released = resp + 2;
         stq.push_back(resp + 3); // seen by dispatch one cycle after the head moves
-        drop_old(stq, cfg.stq);
     }
     if (in.rd >= 0) {
         const int t = in.rd >= 32;
         preg[t].push_back(c + 1);
-        drop_old(preg[t], cfg.pregs);
         if (!mapped[in.rd]) { mapped[in.rd] = true; n_mapped[t]++; }
     }
-    if (is_tagged_branch(u)) {
-        br_resolve.push_back(wb + 1);
-        drop_old(br_resolve, cfg.max_br);
-    }
+    if (is_tagged_branch(u)) br_resolve.push_back(wb + 1);
 
     if (log) fprintf(log, "%u %llu %llu %llu %llu %llu\n", in.pc, (unsigned long long)op.f, (unsigned long long)d,
                      (unsigned long long)issue, (unsigned long long)wb, (unsigned long long)c);

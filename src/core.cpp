@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <bit>
 #include <algorithm>
+#include <vector>
 
 #include "core.h"
 #include "inst.h"
@@ -46,13 +47,15 @@ void Core::load_exec(std::string &path) {
 
 void Core::run(){ // main run loop
     uint64_t cycle = 0;
+    std::vector<Inst> decoded(Mem::imem_size, Inst(0)); // cached decoded inst
     while(true){
         // fetch inst
         uint32_t pc = reg.read_pc();
         if (pc >= Mem::imem_size){ fprintf(stderr, "pc is out of range: %u\n", pc); exit(1); }
         uint32_t raw = mem.read_inst(pc);
         // decode
-        Inst inst = Inst(raw);
+        Inst &inst = decoded[pc];
+        if (inst.raw != raw) inst = Inst(raw);
         // read operands before they are overwritten
         InstInfo info;
         if (timing) info = inst.info(pc, reg);
@@ -64,7 +67,7 @@ void Core::run(){ // main run loop
             timing->step(info);
         }
         if (inst_stats) ist.step(inst.uop());
-        if (res) bp.step(pc, inst.branch_type(), inst.static_target(pc), reg.read_pc());
+        if (res && branch_stats) bp.step(pc, inst.branch_type(), inst.static_target(pc), reg.read_pc());
         // trace
         if (trace){
             if (!res) fprintf(trace, "halt\n");

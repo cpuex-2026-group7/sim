@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <vector>
 
 #include "dcache.h"
 #include "inst.h"
@@ -23,6 +25,16 @@ struct TimingConfig {
     int baud = 115200;
     int tx_fifo = 1024;
     DCache::Config dcache;
+};
+
+template <class T> struct Ring {
+    std::array<T, 64> v{};
+    size_t n = 0, keep = 64;
+    size_t size() const { return std::min(n, keep); }
+    bool empty() const { return n == 0; }
+    const T &operator[](size_t i) const { return v[(n - size() + i) & 63]; } // 0 = oldest
+    T &back() { return v[(n - 1) & 63]; }
+    void push_back(const T &x) { v[n++ & 63] = x; }
 };
 
 class Timing {
@@ -65,8 +77,8 @@ class Timing {
         uint64_t packet_f = 1;
         int packet_n = 0;
         bool packet_closed = true, packet_redirect = false;
-        std::deque<uint64_t> latch_hist; // fetch queue pop times
-        std::deque<uint64_t> br_resolve;
+        Ring<uint64_t> latch_hist; // fetch queue pop times
+        Ring<uint64_t> br_resolve;
 
         // dispatch
         Op pending;
@@ -74,15 +86,15 @@ class Timing {
         uint64_t last_d = 0;
 
         // cycle at which each entry leaves
-        std::deque<uint64_t> rob, ldq, stq, iq[3], preg[2];
+        Ring<uint64_t> rob, ldq, stq, iq[3], preg[2];
         std::array<uint64_t, 64> ready{}; // by register
         std::array<bool, 64> mapped{};
         int n_mapped[2] = {0, 0};
 
         // memory
         struct StoreRec { uint32_t addr; uint64_t data_issue, released; };
-        std::deque<StoreRec> stores;
-        std::deque<std::pair<uint64_t, uint64_t>> dc_busy; // [request, response]
+        Ring<StoreRec> stores;
+        std::vector<std::pair<uint64_t, uint64_t>> dc_busy; // [request, response] that can still overlap
         uint64_t dc_find(uint64_t from, int len);
         uint64_t last_store_resp = 0;
         std::deque<uint64_t> tx_done; // bytes in the TX FIFO
